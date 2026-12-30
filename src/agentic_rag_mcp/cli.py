@@ -79,7 +79,7 @@ def main() -> None:
                 continue
             try:
                 asyncio.run(_connect_servers(settings, question))
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - keep the interactive CLI alive after a failed turn
                 print(f"\nError: {exc}\n", file=sys.stderr)
     except Exception as exc:
         print(f"Configuration error: {exc}", file=sys.stderr)

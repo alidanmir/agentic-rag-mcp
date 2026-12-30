@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import socket
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from urllib.parse import urljoin, urlsplit
 
 import httpx
@@ -14,11 +14,11 @@ from tavily import TavilyClient
 
 from .config import Settings
 
-
 settings = Settings.from_env()
 settings.require_tavily()
 _tavily = TavilyClient(api_key=settings.tavily_api_key)
 mcp = FastMCP("Web Fallback")
+_REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 
 
 def _validate_public_url(url: str) -> str:
@@ -80,14 +80,18 @@ def fetch_page(url: str) -> dict:
         for redirect_count in range(6):
             current_url = _validate_public_url(current_url)
             response = client.get(current_url)
-            if response.is_redirect or response.is_permanent_redirect:
+            if response.status_code in _REDIRECT_STATUSES:
                 location = response.headers.get("location")
-                if not location or redirect_count == 5:
+                if not location:
+                    raise ValueError("Redirect response is missing a Location header.")
+                if redirect_count == 5:
                     raise ValueError("Page exceeded the allowed redirect limit.")
                 current_url = urljoin(current_url, location)
                 continue
             response.raise_for_status()
             break
+        else:
+            raise ValueError("Page exceeded the allowed redirect limit.")
         if response is None:
             raise RuntimeError("Page fetch did not return a response.")
     final_url = _validate_public_url(str(response.url))
@@ -101,7 +105,7 @@ def fetch_page(url: str) -> dict:
         "title": title,
         "url": final_url,
         "content": text[:14000],
-        "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "fetched_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "status_code": response.status_code,
     }
 

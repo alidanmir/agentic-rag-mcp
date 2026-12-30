@@ -25,7 +25,7 @@ class Settings:
     general_info_fresh_days: int
 
     @classmethod
-    def from_env(cls) -> "Settings":
+    def from_env(cls) -> Settings:
         load_dotenv()
         data_dir = Path(os.getenv("DATA_DIR", "./data")).expanduser().resolve()
         return cls(

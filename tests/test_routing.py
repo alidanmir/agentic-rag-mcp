@@ -1,9 +1,14 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
-from agentic_rag_mcp.routing import ToolBudget, freshness_score, is_time_sensitive, should_fetch_page, should_use_web
+from agentic_rag_mcp.routing import (
+    ToolBudget,
+    freshness_score,
+    is_time_sensitive,
+    should_fetch_page,
+    should_use_web,
+)
 
-
-NOW = datetime(2026, 12, 30, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 30, tzinfo=UTC)
 
 
 def test_current_queries_are_time_sensitive():
@@ -52,3 +57,25 @@ def test_tool_budget_enforces_hard_limit():
         assert "budget exhausted" in str(exc)
     else:
         raise AssertionError("Tool budget should reject a fourth MCP call")
+
+
+def test_stale_complete_evidence_triggers_web_for_freshness_only():
+    stale_grade = {"relevance": 0.95, "completeness": 0.95, "freshness": 0.1, "needs_web": False}
+    assert freshness_score(
+        [{"last_updated": "2025-01-01T00:00:00+00:00"}],
+        "What is the latest policy?",
+        now=NOW,
+        current_info_days=30,
+    ) < 0.65
+    assert should_use_web(stale_grade, True)
+
+
+def test_fresh_complete_evidence_stays_local_for_same_question():
+    fresh_grade = {"relevance": 0.95, "completeness": 0.95, "freshness": 1.0, "needs_web": False}
+    assert freshness_score(
+        [{"last_updated": "2026-12-20T00:00:00+00:00"}],
+        "What is the latest policy?",
+        now=NOW,
+        current_info_days=30,
+    ) == 1.0
+    assert not should_use_web(fresh_grade, True)

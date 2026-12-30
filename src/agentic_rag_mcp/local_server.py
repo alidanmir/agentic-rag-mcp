@@ -11,7 +11,6 @@ from openai import OpenAI
 from .config import Settings
 from .embeddings import embed_texts
 
-
 settings = Settings.from_env()
 settings.require_openai()
 settings.data_dir.mkdir(parents=True, exist_ok=True)

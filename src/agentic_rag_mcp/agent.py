@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from mcp import ClientSession
@@ -12,7 +13,6 @@ from openai import OpenAI
 
 from .config import Settings
 from .routing import ToolBudget, freshness_score, should_fetch_page, should_use_web
-
 
 SYSTEM_PROMPT = """You are an evidence-grounded Agentic RAG assistant.
 
@@ -58,7 +58,7 @@ def _parse_json_response(content: str) -> dict[str, Any]:
     except json.JSONDecodeError as exc:
         raise RuntimeError(f"The model returned invalid JSON: {content[:300]}") from exc
     if not isinstance(value, dict):
-        raise RuntimeError("The model returned JSON that was not an object.")
+        raise TypeError("The model returned JSON that was not an object.")
     return value
 
 
@@ -79,7 +79,7 @@ def grade_local_evidence(
     question: str,
     results: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     objective_freshness = freshness_score(
         results,
         question,
@@ -217,6 +217,56 @@ def _web_evidence(results: list[dict[str, Any]], fetched: dict[str, Any] | None 
     return evidence
 
 
+_LOCAL_CITATION = re.compile(r"\[Local Docs:\s*([^,\]]+),\s*last_updated=([^\]]+)\]")
+_WEB_CITATION = re.compile(r"\[Web Search:\s*(.*?),\s*(https?://[^\]\s]+)\]")
+
+
+def _citation_is_supported(citation: str, evidence: list[dict[str, Any]]) -> bool:
+    local_match = _LOCAL_CITATION.fullmatch(citation)
+    if local_match:
+        filename, cited_date = (part.strip() for part in local_match.groups())
+        return any(
+            item.get("kind") == "local"
+            and item.get("source_filename") == filename
+            and str(item.get("last_updated", "")).startswith(cited_date)
+            for item in evidence
+        )
+    web_match = _WEB_CITATION.fullmatch(citation)
+    if web_match:
+        title, url = (part.strip() for part in web_match.groups())
+        return any(
+            item.get("kind") == "web"
+            and item.get("title") == title
+            and item.get("url") == url
+            for item in evidence
+        )
+    return False
+
+
+def _sanitize_citations(answer: str, evidence: list[dict[str, Any]]) -> tuple[str, list[str]]:
+    """Remove citation markers that do not identify supplied evidence."""
+    citation_pattern = re.compile(
+        r"\[Local Docs:\s*[^\]]+\]|\[Web Search:\s*[^\]]+\]"
+    )
+    invalid_found = False
+    valid_citations: list[str] = []
+
+    def replace(match: re.Match[str]) -> str:
+        nonlocal invalid_found
+        citation = match.group(0)
+        if _citation_is_supported(citation, evidence):
+            if citation not in valid_citations:
+                valid_citations.append(citation)
+            return citation
+        invalid_found = True
+        return ""
+
+    cleaned = citation_pattern.sub(replace, answer).strip()
+    if invalid_found:
+        cleaned += "\n\n[An unsupported citation was omitted because its source was not retrieved.]"
+    return cleaned, valid_citations
+
+
 def _format_grade(grade: dict[str, Any]) -> str:
     return (
         f"relevance={grade.get('relevance', 0):.2f}, "
@@ -249,6 +299,7 @@ def compose_answer(
                     "[Web Search: TITLE, URL]. Put citations immediately after supported claims. If sources "
                     "conflict, explain the conflict and identify dates. If evidence is incomplete, say so. "
                     "Do not claim that web information is current unless the source date supports it. "
+                    "Do not name, link, or claim verification by any source that is not present in the supplied evidence. "
                     "Be concise, structured, and useful."
                 ),
             },
@@ -267,19 +318,8 @@ def compose_answer(
         ],
     )
     answer = response.choices[0].message.content or "I couldn't generate an answer from the available evidence."
-    source_lines: list[str] = []
-    seen_sources: set[str] = set()
-    for item in evidence:
-        if item.get("kind") == "local":
-            citation = (
-                f"[Local Docs: {item.get('source_filename', 'unknown')}, "
-                f"last_updated={item.get('last_updated', 'unknown')}]"
-            )
-        else:
-            citation = f"[Web Search: {item.get('title', 'Web result')}, {item.get('url', '')}]"
-        if citation not in seen_sources:
-            seen_sources.add(citation)
-            source_lines.append(f"- {citation}")
+    answer, supporting_citations = _sanitize_citations(answer, evidence)
+    source_lines = [f"- {citation}" for citation in supporting_citations]
     if source_lines:
         answer += "\n\n**Sources consulted**\n" + "\n".join(source_lines)
     return answer

@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import chromadb
@@ -15,7 +15,6 @@ from pypdf import PdfReader
 from .chunking import chunk_text, file_last_updated, split_frontmatter
 from .config import Settings
 from .embeddings import embed_texts
-
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS documents (
@@ -124,7 +123,7 @@ def ingest_documents(settings: Settings, knowledge_dir: Path | None = None) -> d
                     last_updated,
                     content,
                     content_hash,
-                    datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    datetime.now(UTC).isoformat(timespec="seconds"),
                 ),
             )
             totals["documents"] += 1

@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-
 
 _FRONTMATTER = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.DOTALL)
 _DATE_LINE = re.compile(r"^last_updated\s*:\s*['\"]?([^'\"\n]+)['\"]?\s*$", re.IGNORECASE | re.MULTILINE)
@@ -37,14 +36,14 @@ def normalise_timestamp(value: str | None, fallback: datetime | None = None) -> 
                 except ValueError:
                     continue
     if parsed is None:
-        parsed = fallback or datetime.now(timezone.utc)
+        parsed = fallback or datetime.now(UTC)
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc).isoformat(timespec="seconds")
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC).isoformat(timespec="seconds")
 
 
 def file_last_updated(path: Path, frontmatter_value: str | None = None) -> str:
-    stat_time = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc)
+    stat_time = datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)
     return normalise_timestamp(frontmatter_value, fallback=stat_time)
 
 

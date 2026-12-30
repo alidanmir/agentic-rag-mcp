@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
-
 
 _CURRENT_TERMS = re.compile(
     r"\b(current|currently|latest|newest|today|now|recent|this week|this month|202[5-9]|2030)\b",
@@ -28,9 +27,9 @@ def freshness_score(
     """Return a timestamp-based freshness score in [0, 1]. Missing dates score poorly."""
     if not documents:
         return 0.0
-    current_time = now or datetime.now(timezone.utc)
+    current_time = now or datetime.now(UTC)
     if current_time.tzinfo is None:
-        current_time = current_time.replace(tzinfo=timezone.utc)
+        current_time = current_time.replace(tzinfo=UTC)
     threshold = current_info_days if is_time_sensitive(query) else general_info_days
     scores: list[float] = []
     for document in documents:
@@ -39,10 +38,10 @@ def freshness_score(
             scores.append(0.2)
             continue
         try:
-            parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+            parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))  # noqa: FURB162 - support Z on Python 3.11
             if parsed.tzinfo is None:
-                parsed = parsed.replace(tzinfo=timezone.utc)
-            age_days = max(0.0, (current_time - parsed.astimezone(timezone.utc)).total_seconds() / 86400)
+                parsed = parsed.replace(tzinfo=UTC)
+            age_days = max(0.0, (current_time - parsed.astimezone(UTC)).total_seconds() / 86400)
         except (TypeError, ValueError):
             scores.append(0.2)
             continue
